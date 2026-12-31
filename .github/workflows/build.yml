@@ -10,7 +10,7 @@ permissions:
   packages: write
 
 jobs:
-  build:
+  build-slim:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -31,13 +31,37 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build and push image
+      - name: Build slim image locally for verification
         uses: docker/build-push-action@v6
         with:
           context: .
-          push: true
-          tags: |
-            ghcr.io/frog81341/boltz2-cu124-env:v1
-            ghcr.io/frog81341/boltz2-cu124-env:sha-${{ github.sha }}
-          provenance: false
-          sbom: false
+          file: Dockerfile.slim
+          load: true
+          tags: ghcr.io/frog81341/boltz2-cu124-env:v2-slim
+
+      - name: Measure uncompressed size and run SSH + env smoke test
+        run: |
+          echo "=== UNCOMPRESSED SIZE ==="
+          docker image inspect ghcr.io/frog81341/boltz2-cu124-env:v2-slim --format 'SizeBytes={{.Size}} Layers={{len .RootFS.Layers}}'
+          docker images ghcr.io/frog81341/boltz2-cu124-env:v2-slim
+
+          echo "=== SSH + PUBLIC_KEY BOOT TEST ==="
+          ssh-keygen -t ed25519 -N "" -f /tmp/test_key -q
+          CID=$(docker run -d -p 2222:22 -e PUBLIC_KEY="$(cat /tmp/test_key.pub)" -e RUNPOD_POD_ID=testpod123 ghcr.io/frog81341/boltz2-cu124-env:v2-slim)
+          trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+          sleep 3
+          ssh -i /tmp/test_key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -p 2222 root@127.0.0.1 '
+            set -e
+            echo "WHICH_PY=$(which python3)"
+            python3 -V
+            echo "BOLTZ_PREBUILT_IMAGE=${BOLTZ_PREBUILT_IMAGE:-UNSET}"
+            echo "RUNPOD_POD_ID=${RUNPOD_POD_ID:-UNSET}"
+            which tar gzip curl bash ps nm
+            python3 /opt/verify_env.py --out-json /tmp/ssh_verify.json
+          '
+
+      - name: Push verified slim image to GHCR
+        run: |
+          docker tag ghcr.io/frog81341/boltz2-cu124-env:v2-slim ghcr.io/frog81341/boltz2-cu124-env:sha-${{ github.sha }}
+          docker push ghcr.io/frog81341/boltz2-cu124-env:v2-slim
+          docker push ghcr.io/frog81341/boltz2-cu124-env:sha-${{ github.sha }}
