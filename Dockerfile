@@ -77,7 +77,7 @@ RUN git clone --filter=blob:none --no-checkout https://github.com/metanova-labs/
     git sparse-checkout set external_tools/boltz && \
     git checkout 888e7e4618ba1ec91764ea99ea894de0aeb030df && \
     cp -a /tmp/nova_sparse/external_tools/boltz/. /opt/boltz_src/ && \
-    rm -rf /tmp/nova_sparse && \
+    cd / && rm -rf /tmp/nova_sparse && \
     pip install --no-deps --no-build-isolation -e /opt/boltz_src
 
 # 4) Build-time CPU-safe verification + recorded environment manifest
